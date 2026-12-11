@@ -1,5 +1,19 @@
 # Renderer licensing and first source release
 
+## Current status (2026-12)
+
+ComposerLint now uses the **unmodified official prebuilt PyPI `verovio==6.3.0` wheel**
+directly in its single runtime environment, paired with ComposerLint's MIT-licensed
+render-only Python pre-pass (`src/composerlint/renderers/xml_tie_order.py`). Local
+C++ compilation, `requirements-renderer-build.txt`, separate renderer virtualenvs,
+and `COMPOSERLINT_RENDERER_CONFIG` / `renderer.json` manifests have been removed from
+runtime, CLI setup, macOS Setup.app, and the sdist allowlist. No renderer binaries,
+fonts, or modified Verovio archives are bundled or redistributed. The historical
+V0.2.0 patch review, third-party license notices, and artifact audit records below
+are preserved unchanged for provenance.
+
+---
+
 2026-11-07 historical source-candidate review: ComposerLint source,
 Skills, authored fixtures, the exact Verovio patch, notices and build instructions.
 No prebuilt renderer, vendored renderer tree/archive, font software or copied

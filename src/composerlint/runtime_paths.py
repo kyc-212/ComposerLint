@@ -36,15 +36,6 @@ def data_dir():
     return _override('COMPOSERLINT_DATA_DIR') or _base('data') / 'ComposerLint'
 
 
-def renderer_config():
-    explicit = _override('COMPOSERLINT_RENDERER_CONFIG')
-    path = explicit if explicit is not None else config_dir() / 'renderer.json'
-    # An explicit missing file is an error, never permission to fall back.
-    if explicit is not None or path.exists() or path.is_symlink():
-        return path
-    return None
-
-
 def export_dir():
     return _override('COMPOSERLINT_EXPORT_DIR') or data_dir() / 'exports'
 

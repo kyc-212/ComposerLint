@@ -32,30 +32,21 @@ def test_defaults_do_not_depend_on_cwd_or_installation(monkeypatch,tmp_path,plat
 
 @pytest.mark.parametrize('key,call', [
     ('COMPOSERLINT_CONFIG_DIR',paths.config_dir),('COMPOSERLINT_DATA_DIR',paths.data_dir),
-    ('COMPOSERLINT_EXPORT_DIR',paths.export_dir),('COMPOSERLINT_RENDERER_CONFIG',paths.renderer_config),
-    ('COMPOSERLINT_TEMP_DIR',paths.temporary_parent),
+    ('COMPOSERLINT_EXPORT_DIR',paths.export_dir),('COMPOSERLINT_TEMP_DIR',paths.temporary_parent),
 ])
 def test_relative_overrides_refuse(monkeypatch,key,call):
     monkeypatch.setenv(key,'relative/path')
     with pytest.raises(ValueError,match='absolute'):call()
 
 
-def test_explicit_renderer_missing_never_falls_back(monkeypatch,tmp_path):
+def test_legacy_renderer_config_is_ignored(monkeypatch,tmp_path):
+    assert not hasattr(paths,'renderer_config')
+    legacy=tmp_path/'renderer.json'
+    legacy.write_text('{"package_version":"6.3.0+composerlint.tie1","python":"/missing"}')
+    monkeypatch.setenv('COMPOSERLINT_CONFIG_DIR',str(tmp_path))
     monkeypatch.setenv('COMPOSERLINT_RENDERER_CONFIG',str(tmp_path/'missing.json'))
-    with pytest.raises(ViewerFailure,match='verified files'):verovio.renderer_command()
-
-
-def test_config_relative_pins_survive_cwd_change_and_detect_tampering(monkeypatch,tmp_path):
-    import hashlib
-    directory=tmp_path/'config';directory.mkdir()
-    binary=directory/'renderer';binary.write_bytes(b'pinned')
-    config=directory/'renderer.json'
-    config.write_text(json.dumps(dict(package_version='6.3.0+composerlint.tie1',python='renderer',
-        files_sha256={'renderer':hashlib.sha256(b'pinned').hexdigest()})))
-    monkeypatch.setenv('COMPOSERLINT_RENDERER_CONFIG',str(config));monkeypatch.chdir(tmp_path)
-    assert verovio.renderer_command()==(str(binary),'6.3.0+composerlint.tie1')
-    binary.write_bytes(b'changed')
-    with pytest.raises(ViewerFailure):verovio.renderer_command()
+    simple='<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes><note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>whole</type></note></measure></part></score-partwise>'
+    assert verovio.render(simple)['package_version']=='6.3.0'
 
 
 def test_temp_parent_and_private_workspace(monkeypatch,tmp_path):

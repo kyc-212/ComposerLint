@@ -41,19 +41,20 @@ def test_recipe_change_invalidates_consent(tmp_path, monkeypatch, capsys):
     assert 'changed after review' in events[-1]['message']
     assert not (tmp_path / 'base').exists()
 
-def test_protocol_reuses_single_installer_and_emits_completion(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize('mode', ['text', 'full'])
+def test_protocol_reuses_single_installer_and_emits_completion(tmp_path, monkeypatch, capsys, mode):
     prepare(monkeypatch, '{"action":"approve","plan_id":"reviewed"}\n')
     calls = []
     def install(self, full):
         calls.append((self.prefix, full, self.offline))
         setup.status('verification', 'Running existing checks')
     monkeypatch.setattr(setup.Installer, 'install', install)
-    assert setup.protocol_main('text', True, tmp_path / 'base') == 0
+    assert setup.protocol_main(mode, True, tmp_path / 'base') == 0
     events = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert [e['type'] for e in events] == ['plan', 'progress', 'complete']
     assert events[-1]['manifest'] is None
     assert events[-1]['arguments'] == ['-B', '-m', 'composerlint.server']
-    assert calls == [(tmp_path / 'base/reviewed', False, True)]
+    assert calls == [(tmp_path / 'base/reviewed', mode == 'full', True)]
 
 def test_sigterm_reaps_installation_subprocess(tmp_path):
     # Exercise real signal handling and child group cleanup without provisioning.

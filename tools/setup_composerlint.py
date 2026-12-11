@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Consent-first, source-only macOS ARM64 setup. Uses only the standard library.
+"""Consent-first macOS ARM64 setup using official prebuilt wheels. Standard library only.
 
 No application or client settings are edited. All mutable installer state lives
-under an exclusively owned prefix; the printed MCP environment selects it.
+under an exclusively owned prefix; the printed MCP command selects it.
 """
 import argparse
 import contextlib
@@ -18,7 +18,6 @@ import signal
 import stat
 import subprocess
 import sys
-import tarfile
 import tempfile
 import urllib.parse
 import urllib.request
@@ -27,17 +26,10 @@ if sys.platform != 'win32':
     import fcntl
 
 ROOT = Path(__file__).resolve().parents[1]
-BUILD = '6.3.0+composerlint.tie1'
-SOURCE_HASH = '33dc3b6816896a649198acd7cce291f54636fbfffa893dd78d84c3073b40d87c'
-PATCH_HASH = '10965e05ca1ffca8e9dd8dbf940a8f9313a95b4b414979afac2ff12b91edcd60'
-SOURCE_URL = ('https://files.pythonhosted.org/packages/d8/07/'
-              '63fe55a328593336a66750de517a8ab6ebe7c0ad1b7e168d98d79d8503fc/verovio-6.3.0.tar.gz')
 OFFICIAL_WHEEL = 'verovio-6.3.0-cp310-abi3-macosx_13_0_arm64.whl'
 OFFICIAL_HASH = 'c842f5d21d31c3d47e835e07565a9b8623b78feef527affe149ceadd9ecaa55a'
 OFFICIAL_URL = ('https://files.pythonhosted.org/packages/6b/0b/'
                 '42e560df4051b8c05407162ba117eb14b44f011e84818acc4c2065161d87/' + OFFICIAL_WHEEL)
-PATCH = ROOT / 'patches/verovio-6.3.0-deferred-tie-stops.patch'
-BUILD_REQUIREMENTS = ROOT / 'requirements-renderer-build.txt'
 EVENT = None
 
 
@@ -96,7 +88,7 @@ def write_json(path, value):
 
 def clean_env():
     # Prevent implicit Python downloads, alternate indexes, compiler injection,
-    # credentials in logs, or request/client settings from selecting a build.
+    # credentials in logs, or request/client settings from interfering with setup.
     env = {k: v for k, v in os.environ.items() if not k.startswith(
         ('UV_', 'PIP_', 'PYTHON', 'COMPOSERLINT_', 'CMAKE_', 'SKBUILD_', 'DYLD_'))
         and k not in {'VIRTUAL_ENV', 'CONDA_PREFIX', 'CC', 'CXX', 'CFLAGS',
@@ -143,19 +135,11 @@ def preflight(full):
         errors.append('Install uv yourself following https://docs.astral.sh/uv/getting-started/installation/.')
     else:
         print('uv:', run([uv, '--version'], capture=True, timeout=15).strip())
-    if full:
-        for command in (['/usr/bin/xcode-select', '-p'], ['/usr/bin/xcrun', '--find', 'clang++']):
-            try:
-                print('Apple tools:', run(command, capture=True, timeout=15).strip())
-            except SetupError:
-                errors.append('Apple Command Line Tools/SDK missing. Install them manually using xcode-select --install.')
-        if not shutil.which('patch'):
-            errors.append('The patch command is missing; provision Apple Command Line Tools manually.')
-        checked(PATCH, PATCH_HASH)
     print('Platform:', platform.platform(), '| Python:', platform.python_version(), sys.executable)
     for name in ('uv.lock', 'pyproject.toml', 'requirements-viewer.txt',
-                 'requirements-renderer-build.txt', 'tests/test_renderer_packaging_equivalence.py',
-                 'tests/fixtures/basic.musicxml', 'tools/installation_smoke.py'):
+                 'tests/test_xml_tie_order.py', 'tests/test_renderer_packaging_equivalence.py',
+                 'tests/fixtures/basic.musicxml', 'tools/installation_smoke.py',
+                 'tools/connect_client.py'):
         if not (ROOT / name).is_file():
             errors.append(f'Incomplete source distribution: missing {name}')
     for name in ('composer-import', 'composer-review', 'composer-edit'):
@@ -167,38 +151,15 @@ def preflight(full):
 
 
 def recipe(full):
-    paths = [ROOT / name for name in ('pyproject.toml', 'uv.lock', 'requirements-viewer.txt',
-             'requirements-renderer-build.txt', 'install.sh')]
+    paths = [ROOT / name for name in ('pyproject.toml', 'uv.lock', 'requirements-viewer.txt', 'install.sh')]
     for directory in ('src', 'tools', 'skills', 'tests'):
         paths.extend(p for p in (ROOT / directory).rglob('*') if p.is_file()
                      and '__pycache__' not in p.parts and p.suffix != '.pyc')
-    paths.append(PATCH)
     identity = {'full': full, 'python': str(Path(sys.executable).resolve()),
                 'python_hash': digest(Path(sys.executable).resolve()),
                 'platform': platform.platform(),
                 'files': {str(p.relative_to(ROOT)): digest(p) for p in sorted(paths)}}
-    if full:
-        identity['compiler'] = run(['/usr/bin/xcrun', 'clang++', '--version'], capture=True, timeout=15)
-        identity['sdk'] = run(['/usr/bin/xcrun', '--show-sdk-version'], capture=True, timeout=15)
     return hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
-
-
-def extract_source(archive, destination):
-    """The reviewed sdist needs regular files/directories only; never follow links."""
-    with tarfile.open(archive, 'r:gz') as stream:
-        members = stream.getmembers()
-        if len(members) > 20000 or sum(m.size for m in members) > 256 * 1024 * 1024:
-            raise SetupError('Source archive exceeds extraction limits.')
-        seen = set()
-        for member in members:
-            parts = Path(member.name).parts
-            if (not parts or parts[0] != 'verovio-6.3.0' or '..' in parts
-                    or Path(member.name).is_absolute() or member.name in seen
-                    or not (member.isfile() or member.isdir())):
-                raise SetupError(f'Unsafe source archive member: {member.name}')
-            seen.add(member.name)
-        stream.extractall(destination, members=members, filter='data')
-    return destination / 'verovio-6.3.0'
 
 
 class OfficialRedirects(urllib.request.HTTPRedirectHandler):
@@ -215,7 +176,7 @@ def download_artifact(prefix, name, url, expected, offline):
         checked(target, expected)
         return target
     if offline:
-        raise SetupError(f'Offline source archive/artifact missing: {target}. Supply the exact reviewed material, then retry.')
+        raise SetupError(f'Offline artifact missing: {target}. Supply the exact reviewed material, then retry.')
     partial = prefix / (name + '.download')
     safe_path(partial)
     try:
@@ -225,7 +186,7 @@ def download_artifact(prefix, name, url, expected, offline):
             while block := response.read(1024 * 1024):
                 total += len(block)
                 if total > 16 * 1024 * 1024:
-                    raise SetupError('Source download exceeded its size limit.')
+                    raise SetupError('Artifact download exceeded its size limit.')
                 output.write(block)
         checked(partial, expected)
         os.replace(partial, target)
@@ -234,26 +195,6 @@ def download_artifact(prefix, name, url, expected, offline):
             partial.unlink()
     print('Verified upstream artifact stored at:', target)
     return target
-
-
-def source_archive(prefix, offline):
-    return download_artifact(prefix, 'verovio-6.3.0.tar.gz', SOURCE_URL, SOURCE_HASH, offline)
-
-
-def inventory(directory):
-    return {str(p): digest(p) for p in sorted(directory.rglob('*')) if p.is_file()
-            and '__pycache__' not in p.parts and p.suffix != '.pyc'}
-
-
-def verify_manifest(path):
-    if path.is_symlink():
-        raise SetupError(f'Symlinked manifest refused: {path}')
-    value = json.loads(path.read_text())
-    if value['package_version'] != BUILD or len(value['files_sha256']) < 5:
-        raise SetupError('Incomplete renderer manifest.')
-    for name, expected in value['files_sha256'].items():
-        checked(Path(name), expected)
-    return value
 
 
 class Installer:
@@ -288,127 +229,71 @@ class Installer:
         return python
 
     def renderer(self, python):
-        status('official_renderer', 'Verifying/installing official Verovio 6.3.0…')
+        status('official_renderer', 'Verifying/installing official PyPI Verovio 6.3.0 wheel…')
         official = self.prefix / 'official'
         private_dir(official)
         download_artifact(official, OFFICIAL_WHEEL, OFFICIAL_URL, OFFICIAL_HASH, self.offline)
         self.uv_run('pip', 'install', '--python', python, '--require-hashes', '--only-binary', ':all:',
                     '--no-index', '--find-links', official, '-r', ROOT / 'requirements-viewer.txt')
-        manifest = self.prefix / 'renderer.json'
-        receipt = self.prefix / 'renderer-build.json'
-        if receipt.exists():
-            previous = json.loads(receipt.read_text())
-            checked(manifest, previous['manifest_sha256'])
-            verify_manifest(manifest)
-            if inventory(self.prefix / 'renderer') != previous['runtime_files']:
-                raise SetupError('Installed renderer file set changed; use a fresh --prefix for recovery.')
-            status('renderer_reuse', 'Reusing verified patched renderer; no compilation needed.')
-            return manifest
-        archive = source_archive(self.prefix, self.offline)
-        status('build_tools', 'Provisioning hash-pinned renderer build tools…')
-        build_python = self.environment('build-tools')
-        self.uv_run('pip', 'sync', '--python', build_python, '--require-hashes', '--only-binary', ':all:',
-                    '--index-url', 'https://pypi.org/simple', BUILD_REQUIREMENTS)
-        status('compiling', 'Compiling the exact patched renderer (this can take several minutes)…')
-        # Fresh build staging on each interrupted attempt; never patch twice.
-        with tempfile.TemporaryDirectory(prefix='source-', dir=self.prefix) as staging:
-            source = extract_source(archive, Path(staging))
-            before = {p.relative_to(source): digest(p) for p in source.rglob('*') if p.is_file()}
-            run(['patch', '--batch', '--forward', '--fuzz=0', '--no-backup-if-mismatch',
-                 '-d', source, '-p1', '-i', PATCH], env=self.env, log=self.log)
-            after = {p.relative_to(source): digest(p) for p in source.rglob('*') if p.is_file()}
-            if before.keys() != after.keys() or [p for p in before if before[p] != after[p]] != [Path('src/iomusxml.cpp')]:
-                raise SetupError('Patch changed more than the reviewed source file.')
-            artifacts = self.prefix / 'artifacts'
-            private_dir(artifacts)
-            env = dict(self.env, PATH=str(build_python.parent) + ':/usr/bin:/bin:/usr/sbin:/sbin',
-                       VEROVIO_BUILD_VERSION=BUILD, MACOSX_DEPLOYMENT_TARGET='13',
-                       CMAKE_BUILD_PARALLEL_LEVEL='4', CMAKE_GENERATOR='Ninja',
-                       CC='/usr/bin/clang', CXX='/usr/bin/clang++')
-            run([build_python, '-I', '-B', '-m', 'build', '--no-isolation', '--wheel',
-                 '-Cbuild-dir=' + str(Path(staging) / 'build'), '--outdir', artifacts, source],
-                env=env, log=self.log)
-        wheels = list(artifacts.glob('verovio-*.whl'))
-        if len(wheels) != 1 or wheels[0].is_symlink():
-            raise SetupError('Expected exactly one locally built renderer wheel.')
-        child = self.environment('renderer')
-        self.uv_run('pip', 'install', '--python', child, '--no-deps', '--no-index', '--reinstall', wheels[0])
-        package = Path(run([child, '-I', '-B', '-c',
-                     'import verovio; print(verovio.__path__[0])'], env=self.env, capture=True).strip())
-        checked(PATCH, PATCH_HASH)
-        files = inventory(package)
-        for retained in (wheels[0], PATCH, archive, Path(child).resolve()):
-            files[str(retained)] = digest(retained)
-        pending = self.prefix / 'renderer.pending.json'
-        write_json(pending, dict(package_version=BUILD, python=str(child), files_sha256=files))
-        return pending
+        return None
 
-    def smoke(self, python, manifest):
-        status('verification', 'Checking analysis, MCP discovery and authored renderer behavior…')
-        env = dict(self.env)
-        if manifest:
-            env['COMPOSERLINT_RENDERER_CONFIG'] = str(manifest)
-        run([python, '-I', '-B', ROOT / 'tools/installation_smoke.py'], env=env, log=self.log, timeout=180)
-        if manifest:
-            env['COMPOSERLINT_RENDERER_EQUIVALENCE'] = '1'
+    def smoke(self, python, full):
+        status('verification', 'Checking analysis, MCP discovery and renderer behavior…')
+        run([python, '-I', '-B', ROOT / 'tools/installation_smoke.py'], env=self.env, log=self.log, timeout=180)
+        if full:
             run([python, '-I', '-B', '-m', 'pytest', '-q', '-p', 'no:cacheprovider',
-                 ROOT / 'tests/test_renderer_packaging_equivalence.py'], env=env, log=self.log, timeout=180)
+                 ROOT / 'tests/test_xml_tie_order.py',
+                 ROOT / 'tests/test_renderer_packaging_equivalence.py'],
+                env=self.env, log=self.log, timeout=180)
 
     def install(self, full):
         self.log = (self.prefix / 'setup.log').open('a')
         try:
             python = self.core()
-            manifest = self.renderer(python) if full else None
-            self.smoke(python, manifest)
-            if manifest and manifest.name == 'renderer.pending.json':
-                final = self.prefix / 'renderer.json'
-                if final.exists() or final.is_symlink():
-                    raise SetupError('Existing renderer configuration preserved. Use a fresh --prefix.')
-                os.replace(manifest, final)
-                write_json(self.prefix / 'renderer-build.json', dict(
-                    manifest_sha256=digest(final), runtime_files=inventory(self.prefix / 'renderer')))
-                manifest = final
+            if full:
+                self.renderer(python)
+            self.smoke(python, full)
             write_json(self.prefix / 'complete.json', dict(recipe=self.identity, full=full))
-            connection_instructions(python, manifest)
+            connection_instructions(python, full)
         finally:
             self.log.close()
 
 
-def connection_instructions(python, manifest):
-    print('\nSetup passed. Configure a local stdio MCP server in Codex:')
+def connection_instructions(python, full):
+    print('\nSetup passed. Connect ComposerLint to your AI client:')
+    print('\nOptional one-command setup (shows exact diff, creates backup, asks for approval):')
+    print('  Supported --client values: codex, claude-desktop, gemini-cli, cursor, kimi-code, workbuddy')
+    print('  Example: ', shlex.join([str(python), '-I', '-B', str(ROOT / 'tools/connect_client.py'),
+                                    '--client', 'codex', '--python', str(python), '--source', str(ROOT)]))
+    print('  (Add --dry-run to preview without writing.)')
+    print('\nOr configure a local stdio MCP server manually (works for DeepSeek-powered and any standard MCP app):')
     print('Command:', python)
     print('Arguments: -B -m composerlint.server')
-    if manifest:
-        print('Environment: COMPOSERLINT_RENDERER_CONFIG=' + str(manifest))
+    if full:
+        print('Full notation/editing setup installed (official Verovio 6.3.0 in runtime environment).')
     else:
         print('Text-analysis-only setup; notation/editing renderer was not installed.')
     print('Keep your existing configuration/data/export overrides if you use them.')
-    print('Open this source folder in Codex, reconnect MCP, and start a fresh chat.')
+    print('Restart or reconnect your MCP client and start a fresh session (open this source folder for project-local Skill discovery).')
     print('Verify version 0.2.0 and the actual 18-tool inventory after connection.')
     print('Skills: skills/composer-import, skills/composer-review, skills/composer-edit.')
     print('Project discovery links under .agents/skills must target ../../skills/<name>.')
     print('If extraction omitted links, recreate only those three missing links manually; see docs/INSTALL.md.')
-    print('No global client settings or existing renderer configuration were changed.')
+    print('No AI client settings are changed without your approval.')
 
 
 def describe_plan(mode, offline, prefix):
     print('\nPlan:', 'FULL viewer/editing setup' if mode == 'full' else 'TEXT ANALYSIS ONLY')
-    print('Destination (private environments, artifacts, manifest, logs):', prefix)
+    print('Destination (private environment, cached wheel, logs):', prefix)
     print('Install unchanged uv.lock dependencies, including locked pytest/Hatchling for verification/building.')
     print('Exact package versions/download hashes are listed in uv.lock (no dependency upgrades).')
     print('Package source: https://pypi.org/simple and hash-pinned files.pythonhosted.org artifacts.')
     if mode == 'full':
-        print('Install official Verovio 6.3.0 in main environment (requirements-viewer.txt hash).')
+        print('Install official prebuilt Verovio 6.3.0 wheel into the single runtime environment (requirements-viewer.txt hash).')
         print('Official wheel:', OFFICIAL_URL)
-        print('Install pinned build tools in separate environment:')
-        print('build 1.6.1, scikit-build-core 1.1.1, CMake 4.4.4, SWIG 4.5.1, Ninja 1.13.2,')
-        print('packaging 26.3, pathspec 1.1.1, pyproject-hooks 1.3.3 (requirements-renderer-build.txt hashes).')
-        print('Obtain official source:', SOURCE_URL)
-        print('Verify source SHA-256:', SOURCE_HASH)
-        print('Apply exact existing patch; compile C++ locally; install separate patched renderer.')
-        print('Verify ties, warning refusal and source mapping before creating the local renderer manifest.')
-        print('Upstream package resources remain local; no binaries/fonts are redistributed by ComposerLint.')
-    print('No Python/uv/Apple-tool installation, administrator access, client-setting edits, or export operations.')
+        print('Verify deferred cross-voice ties, warning refusal and source mapping with xml_tie_order + official Verovio.')
+        print('No Apple Command Line Tools, C++ compilation, separate renderer venv or renderer manifest needed.')
+    print('No Python/uv installation, administrator access, client-setting edits, or export operations.')
     print('Network:', 'FORBIDDEN; missing cached materials fail.' if offline else 'approved missing artifacts may be downloaded.')
 
 
@@ -460,7 +345,7 @@ def protocol_main(mode, offline, base):
             with owned_prefix(prefix, identity):
                 Installer(prefix, uv, offline, identity).install(mode == 'full')
             emit('complete', python=str(prefix / 'runtime/bin/python'),
-                 manifest=str(prefix / 'renderer.json') if mode == 'full' else None,
+                 manifest=None,
                  source=str(ROOT), arguments=['-B', '-m', 'composerlint.server'],
                  log=str(prefix / 'setup.log'))
         return 0
@@ -531,12 +416,6 @@ def main(argv=None):
             if not complete.is_file() or complete.is_symlink() or json.loads(complete.read_text()) != dict(recipe=identity, full=mode == 'full'):
                 raise SetupError('No completed matching installation here. Run setup (or select its --mode/--prefix).')
             python = prefix / 'runtime/bin/python'
-            if mode == 'full':
-                previous = json.loads((prefix / 'renderer-build.json').read_text())
-                checked(prefix / 'renderer.json', previous['manifest_sha256'])
-                verify_manifest(prefix / 'renderer.json')
-                if inventory(prefix / 'renderer') != previous['runtime_files']:
-                    raise SetupError('Renderer file set changed.')
             run([python, '-I', '-B', '-c', 'from importlib.metadata import version; '
                  'assert version("composerlint")=="0.2.0"; '
                  + ('assert version("verovio")=="6.3.0"' if mode == 'full' else 'print("Core package present")')], capture=True)
@@ -559,7 +438,7 @@ def main(argv=None):
         if prefix:
             print(f'Log (if installation started): {prefix / "setup.log"}', file=sys.stderr)
         print('Retry the same command after resolving the problem. Existing exports/settings are preserved.\n'
-              'Manual fallback: docs/INSTALL.md and patches/README.md.', file=sys.stderr)
+              'Manual fallback: docs/INSTALL.md.', file=sys.stderr)
         return 1
 
 

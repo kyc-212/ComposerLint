@@ -2,12 +2,14 @@
 
 The native SwiftUI application uses the existing standard-library Python installer
 as its only dependency/renderer installation backend. `./install.sh` remains the
-Terminal interface. No musical, renderer-patch, editing or export-approval code is
-changed by this frontend. The frontend has no score export approval interface.
+Terminal interface. No musical, editing or export-approval code is changed by this
+frontend. The frontend has no score export approval interface.
 
 The native window provides a five-step checklist, separate consent screens,
-installation choices, expandable logs and connection instructions. Checkmarks follow
-actual setup events; the final Codex connection remains a user action. The original
+installation choices, expandable logs, optional consent-first client connection
+(**Quick Connect** + **Copy MCP JSON**), and collapsible manual configuration.
+Checkmarks follow actual setup events; connecting an AI client always requires
+explicit preview and approval. The original
 music/checkmark app icon is generated from `MakeIcon.swift` using macOS AppKit and
 iconutil during the build. No downloaded artwork, bundled fonts or additional UI
 frameworks are required.
@@ -15,10 +17,10 @@ frameworks are required.
 ## User journey and storage
 
 Download `ComposerLint-Setup-macOS-arm64.zip`, double-click to extract it, then open
-ComposerLint Setup.app. Choose full or text-only setup. Review
-and approve prerequisite acquisition/source preparation, then review and approve
-the backend's exact dependency/build plan. Progress reports actual stages and byte
-counts where available; compilation details are in the expandable log. Cancel
+ComposerLint Setup.app. Choose full or text-only setup. Review and approve
+prerequisite acquisition/source preparation, then review and approve the backend's
+exact dependency and official Verovio wheel plan. Progress reports actual stages and
+byte counts where available; installation details are in the expandable log. Cancel
 interrupts the installation process; retry revalidates retained materials.
 
 The app manages private pinned Python/uv copies rather than changing system tools.
@@ -27,31 +29,27 @@ exact URLs, SHA-256 values and two independent maintainer evidence references ar
 committed in `bootstrap-pins.json`. Versions: uv 0.12.3; CPython 3.12.13, standalone
 build 20260807, ARM64 install-only stripped archive. No floating latest downloads,
 Homebrew, shell-profile changes or automatic updates. Existing verified private
-copies are reused. Package acquisition continues to use the unchanged uv lock,
-official renderer pin and renderer-build requirements.
-
-The app detects Apple Command Line Tools. Install Apple Tools invokes only Apple's
-`xcode-select --install` workflow; the user must operate licence/security dialogs.
-It never accepts Apple terms, obtains administrator credentials, replaces the
-selected toolchain or bypasses Gatekeeper. Text-only setup does not require renderer
-compilation. Unsupported platforms or failed prerequisites receive explicit errors.
+copies are reused. Package acquisition continues to use the unchanged uv lock and
+the hash-pinned official prebuilt PyPI Verovio 6.3.0 wheel (`requirements-viewer.txt`).
+No Apple Command Line Tools or local C++ compilation are required.
 
 Default files live under `~/Library/Application Support/ComposerLint/setup/`:
 
 - `bootstrap/<archive-sha256>/`: verified archives, private tools and file receipts.
 - `sources/<manifest-id>/`: verified source and project-local Skill discovery links.
-- `installations/<recipe-id>/`: backend-managed runtime/build/renderer environments,
-  retained source/wheel, private renderer manifest, verification receipts and log.
+- `installations/<recipe-id>/`: backend-managed single `runtime` environment,
+  cached official Verovio wheel, completion receipt and log.
 
 The app's bundled resources are read-only. No environment is created inside the app,
 ZIP extraction or Downloads folder. Moving/removing the setup app must not affect
-installed operation. Do not move the stable installation tree: interpreter/manifest
-paths intentionally bind it. Existing renderer.json, configurations, workspaces,
-scores and exports stay untouched. Copy the completion screen's absolute command,
-arguments and explicit renderer environment into your MCP client's configuration.
-Open the displayed source folder in a Skill-capable session. Global Codex settings
-are never modified. The `--data-root /absolute/private/path` app argument is an
-explicit isolated-testing location; it does not change the normal default.
+installed operation. Do not move the stable installation tree: interpreter paths
+intentionally bind it. Existing configurations, workspaces, scores and exports stay
+untouched. On completion, use **Quick Connect** to preview and approve configuration
+for Codex, Claude Desktop, Gemini CLI, Cursor, Kimi Code, or WorkBuddy (creating a
+timestamped backup of any existing config), click **Copy MCP JSON** for
+DeepSeek-powered or other MCP clients, or expand **Manual configuration**. No AI
+client settings are changed without your approval. The `--data-root /absolute/private/path`
+app argument is an explicit isolated-testing location; it does not change the normal default.
 
 ## Frontend protocol
 
@@ -116,13 +114,15 @@ Use this text when a separately approved release is actually published:
 > before deciding whether to grant that exception. The ZIP does not bypass security.
 >
 > Choose full or text-only installation. Review and approve both plans. Private
-> pinned Python/uv tools and locked dependencies are downloaded after consent;
-> full setup compiles the verified renderer locally. Apple Command Line Tools may
-> require you to complete Apple's installation/licence prompts. Internet access and
-> compilation time are needed. The completion screen gives Codex MCP and Skill
-> instructions. Keep the installed Application Support tree; the downloaded app/ZIP
-> can be removed afterward. No global Codex settings or existing scores/exports are
-> changed. No third-party renderer binaries, fonts or environments are bundled.
+> pinned Python/uv tools, locked dependencies, and the official prebuilt PyPI
+> Verovio 6.3.0 wheel (for full setup) are downloaded after consent — no Apple
+> Command Line Tools or local C++ compilation are required. On the completion screen,
+> optionally choose your AI client (**Codex, Claude Desktop, Gemini CLI, Cursor,
+> Kimi Code, WorkBuddy**) to preview and approve MCP configuration, click **Copy MCP
+> JSON** for other MCP clients, or expand **Manual configuration**. Keep the installed
+> Application Support tree; the downloaded app/ZIP can be removed afterward. No AI
+> client settings are changed without your approval, and existing scores/exports stay
+> untouched. No third-party renderer binaries, fonts or environments are bundled.
 >
 > The launcher minimum is macOS 14 on native ARM64; this is not a promise that every
 > macOS 14+ environment has been tested. Consult the release's exact verification
@@ -177,9 +177,9 @@ The new GUI artifact contains ComposerLint's own native launcher plus reviewed
 source, Skills, tests, lock/pin files and notices. It is therefore a compiled
 launcher distribution with a source-delivered backend. It contains no renderer
 binaries, dependency environments, Python/uv binaries, fonts or upstream resources.
-The user obtains prerequisites/upstream materials directly and compiles the patched
-renderer locally. All renderer source-only licensing limits and notices remain in
-force. Future redistribution of those third-party artifacts needs separate review.
+The user obtains prerequisites and official unmodified PyPI wheels directly after
+consent. All renderer source-only licensing limits and notices remain in force.
+Future redistribution of those third-party artifacts needs separate review.
 
 ## Focused verification
 

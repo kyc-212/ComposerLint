@@ -30,7 +30,7 @@ def layout():
 
 def test_complete_layout_but_only_requested_svg_and_exact_build(layout):
     xml,ms,ns,first,last=layout
-    assert first['package_version']=='6.3.0+composerlint.tie1'
+    assert first['package_version']=='6.3.0'
     assert first['page_count']>=3 and len(first['pages'])==len(last['pages'])==1
     assert first['rendered_page']==1 and last['rendered_page']==first['page_count']
     pages=layout_pages(first,ms,ns)
@@ -71,17 +71,16 @@ def test_layout_alone_cannot_authorize_corrupted_svg(layout,damage):
     with pytest.raises(ViewerFailure):verify_page(svg,pages[0],ms,ns)
 
 
-def test_configured_build_is_pinned_and_tampering_rejected(monkeypatch):
-    executable,identity=verovio.renderer_command()
-    config=verovio.runtime_paths.renderer_config()
-    assert config is not None
-    value=json.loads(config.read_text())
-    assert identity=='6.3.0+composerlint.tie1'
-    assert Path(executable)==config.parent/value['python'] and Path(executable).is_file()
-    key=next(iter(value['files_sha256']))
-    value['files_sha256'][key]='0'*64
-    monkeypatch.setattr(verovio.json,'loads',lambda text:value)
-    with pytest.raises(ViewerFailure,match='verified files'):verovio.renderer_command()
+def test_official_build_ignores_legacy_renderer_config_and_rejects_wrong_version(tmp_path,monkeypatch):
+    legacy=tmp_path/'renderer.json'
+    legacy.write_text(json.dumps(dict(package_version='6.3.0+composerlint.tie1',python='/nonexistent/python',files_sha256={})))
+    monkeypatch.setenv('COMPOSERLINT_CONFIG_DIR',str(tmp_path))
+    monkeypatch.setenv('COMPOSERLINT_RENDERER_CONFIG',str(legacy))
+    simple='<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes><note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>whole</type></note></measure></part></score-partwise>'
+    result=verovio.render(simple)
+    assert result['package_version']=='6.3.0'
+    monkeypatch.setattr(verovio,'version',lambda name:'6.4.0')
+    with pytest.raises(ViewerFailure,match='Verovio 6.3.0'):verovio.render(simple)
 
 
 def test_lazy_navigation_budget_and_source_freshness(tmp_path,monkeypatch):

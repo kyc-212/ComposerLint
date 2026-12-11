@@ -80,9 +80,22 @@ final class DownloadPolicy: NSObject, URLSessionTaskDelegate, URLSessionDownload
     @Published var details = ""
     @Published var log = ""
     @Published var busy = false
-    @Published var hasTools = false
     @Published var completion = ""
     @Published var stage = 0
+    @Published var connectSheetOpen = false
+    @Published var selectedClient = "codex"
+    @Published var connectClient = ""
+    @Published var connectPhase = "idle"
+    @Published var connectPlanID = ""
+    @Published var connectConfigPath = ""
+    @Published var connectBackupPath: String? = nil
+    @Published var connectDiff = ""
+    @Published var connectSummary = ""
+    @Published var connectAlreadyConfigured = false
+    @Published var connectStatusMessage = ""
+    @Published var connectBanner = ""
+    @Published var copiedMCPJSON = false
+    @Published var copiedInstructions = false
     let root: URL
     let resources: URL
     let pins: BootstrapPins
@@ -90,6 +103,11 @@ final class DownloadPolicy: NSObject, URLSessionTaskDelegate, URLSessionDownload
     var process: Process?
     var input: FileHandle?
     var source: URL?
+    var bootstrapPython: URL?
+    var installedPython: String?
+    var connectProcess: Process?
+    var connectInput: FileHandle?
+    var connectBuffer = ""
     var planID = ""
     var prefix: URL?
     var outputBuffer = ""
@@ -126,28 +144,14 @@ final class DownloadPolicy: NSObject, URLSessionTaskDelegate, URLSessionDownload
         guard machine == "arm64", getuid() != 0 else {
             phase = "unsupported"; message = "Use a native Apple Silicon Mac and a normal user account."; return
         }
-        let p = Process(); let pipe = Pipe()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/xcode-select"); p.arguments = ["-p"]
-        p.standardOutput = pipe; p.standardError = FileHandle.nullDevice
-        do { try p.run(); p.waitUntilExit(); hasTools = p.terminationStatus == 0 } catch { hasTools = false }
-        message = hasTools ? "Apple developer tools detected" : "Full setup needs Apple Command Line Tools"
+        message = "Ready to install on Apple Silicon"
         details = "Python \(pins.python.version) and uv \(pins.uv.version) will be verified in a private folder. Existing system tools, scores, exports and client settings stay unchanged.\n\nInstallation location:\n\(root.path)\n\nOnly macOS Apple Silicon is supported. This app is not Developer ID signed or notarized. macOS may block its first launch; see the release instructions for Apple's per-app Open Anyway procedure."
     }
-    func requestAppleTools() {
-        // User explicitly operates Apple's licence/security dialogs; never elevated here.
-        do {
-            let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/xcode-select"); p.arguments = ["--install"]
-            p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
-            try p.run()
-            message = "Complete Apple's installation and licence dialogs, then click Recheck."
-        } catch { fail(error) }
-    }
     func review() {
-        guard mode == "text" || hasTools else { message = "Install Apple tools first, or select text analysis only."; return }
         phase = "bootstrapReview"
         message = "Review private tools and source preparation"
         stage = 1
-        details = "Approve private prerequisite setup and source preparation:\n\nPython \(pins.python.version)\n\(pins.python.url)\nSHA-256: \(pins.python.sha256)\n\nuv \(pins.uv.version)\n\(pins.uv.url)\nSHA-256: \(pins.uv.sha256)\n\nOnly missing archives are downloaded from the official Astral GitHub releases and verified before extraction. Verified private copies are reused. No Homebrew, system Python changes, shell-profile changes or administrator helper.\n\nComposerLint source and Skills will be copied from this app into a stable private folder under:\n\(root.path)\n\nYou will review and approve the separate dependency/renderer plan before installation."
+        details = "Approve private prerequisite setup and source preparation:\n\nPython \(pins.python.version)\n\(pins.python.url)\nSHA-256: \(pins.python.sha256)\n\nuv \(pins.uv.version)\n\(pins.uv.url)\nSHA-256: \(pins.uv.sha256)\n\nOnly missing archives are downloaded from the official Astral GitHub releases and verified before extraction. Verified private copies are reused. No Homebrew, system Python changes, shell-profile changes or administrator helper.\n\nComposerLint source and Skills will be copied from this app into a stable private folder under:\n\(root.path)\n\nYou will review and approve the separate dependency and official renderer plan before installation."
     }
     func acquireLock() throws {
         try privateDirectory(root)
@@ -171,6 +175,7 @@ final class DownloadPolicy: NSObject, URLSessionTaskDelegate, URLSessionDownload
                 source = try await prepareSource()
                 let uv = try await bootstrap(pins.uv, name: "uv")
                 let python = try await bootstrap(pins.python, name: "Python")
+                bootstrapPython = python
                 try Task.checkCancellation()
                 let uvVersion = try await execute(uv, ["--version"])
                 guard uvVersion.contains("uv \(pins.uv.version) ") else { throw SetupFailure("Private uv identity changed.") }
@@ -382,10 +387,9 @@ final class DownloadPolicy: NSObject, URLSessionTaskDelegate, URLSessionDownload
                 case "complete":
                     backendStatus = "complete"
                     let python = object["python"] as! String
-                    let manifest = object["manifest"] as? String
+                    installedPython = python
                     completion = "Command:\n\(python)\n\nArguments:\n-B -m composerlint.server"
-                    if let manifest { completion += "\n\nServer environment:\nCOMPOSERLINT_RENDERER_CONFIG=\(manifest)" }
-                    completion += "\n\nSkills/source folder:\n\(source!.path)\n\nOpen this folder in Codex, reconnect the MCP server, and start a fresh chat. Verify version 0.2.0 and 18 tools. Project-local Skills: composer-import, composer-review, composer-edit.\n\nNo global Codex settings were changed. Preserve any intentional export/data overrides."
+                    completion += "\n\nSkills/source folder:\n\(source!.path)\n\nConnect automatically using Quick Connect above (supports Codex, Claude Desktop, Gemini CLI, Cursor, Kimi Code, and WorkBuddy), or paste these details into any MCP-compatible client. Restart or reconnect your client, start a fresh session, and verify version 0.2.0 and 18 tools. Authoritative Skills: composer-import, composer-review, composer-edit.\n\nNo AI client settings are changed without your approval. Preserve any intentional export/data overrides."
                 case "error": backendStatus = object["message"] as? String ?? "Setup failed"; append(backendStatus + "\n")
                 case "cancelled": backendStatus = "Cancelled"
                 default: throw SetupFailure("Unknown setup protocol event.")
@@ -416,10 +420,189 @@ final class DownloadPolicy: NSObject, URLSessionTaskDelegate, URLSessionDownload
         if let process, process.isRunning { process.interrupt() }
     }
     func fail(_ error: Error) { phase = "error"; message = error.localizedDescription; append("\n\(message)\n") }
-    func copyInstructions() { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(completion, forType: .string) }
+    func copyInstructions() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(completion, forType: .string)
+        copiedInstructions = true
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            self?.copiedInstructions = false
+        }
+    }
     func saveLog() {
         let panel = NSSavePanel(); panel.nameFieldStringValue = "ComposerLint-setup-log.txt"
         if panel.runModal() == .OK, let url = panel.url { try? log.write(to: url, atomically: true, encoding: .utf8) }
+    }
+    let clientChoices: [(id: String, title: String)] = [
+        ("codex", "Codex"),
+        ("claude-desktop", "Claude Desktop"),
+        ("gemini-cli", "Gemini CLI"),
+        ("cursor", "Cursor"),
+        ("kimi-code", "Kimi Code"),
+        ("workbuddy", "WorkBuddy"),
+    ]
+    var connectClientTitle: String {
+        clientChoices.first(where: { $0.id == connectClient })?.title ?? connectClient
+    }
+    func copyMCPJSON() {
+        guard let installed = installedPython else { return }
+        let payload: [String: Any] = [
+            "mcpServers": [
+                "composerlint": [
+                    "command": installed,
+                    "args": ["-B", "-m", "composerlint.server"],
+                ]
+            ]
+        ]
+        if let data = try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys]),
+           let text = String(data: data, encoding: .utf8) {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text + "\n", forType: .string)
+            copiedMCPJSON = true
+            connectBanner = "Copied standard MCP JSON (works with DeepSeek-powered clients and any MCP-compatible app)."
+            Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                self?.copiedMCPJSON = false
+            }
+        }
+    }
+    func beginConnect(client: String) {
+        guard let py = bootstrapPython, let installed = installedPython, let src = source else { return }
+        cleanupConnectProcess()
+        connectClient = client
+        connectPhase = "loading"
+        connectPlanID = ""
+        connectConfigPath = ""
+        connectBackupPath = nil
+        connectDiff = ""
+        connectSummary = ""
+        connectAlreadyConfigured = false
+        connectStatusMessage = "Preparing connection preview…"
+        connectBuffer = ""
+        connectSheetOpen = true
+        let helper = src.appendingPathComponent("tools/connect_client.py").path
+        let p = Process()
+        p.executableURL = py
+        p.arguments = ["-I", "-B", helper, "--json", "--client", client, "--python", installed, "--source", src.path]
+        var env = sanitizedEnvironment()
+        let hostEnv = ProcessInfo.processInfo.environment
+        for key in ["CODEX_HOME", "KIMI_CODE_HOME", "CODEBUDDY_CONFIG_DIR"] {
+            if let value = hostEnv[key], !value.isEmpty { env[key] = value }
+        }
+        p.environment = env
+        let stdout = Pipe(); let stderr = Pipe(); let stdin = Pipe()
+        p.standardOutput = stdout; p.standardError = stderr; p.standardInput = stdin
+        connectProcess = p; connectInput = stdin.fileHandleForWriting
+        DispatchQueue.global().async {
+            do {
+                try p.run()
+                let group = DispatchGroup()
+                for (pipe, isJSON) in [(stdout, true), (stderr, false)] {
+                    group.enter()
+                    DispatchQueue.global().async {
+                        while true {
+                            let data = pipe.fileHandleForReading.availableData
+                            if data.isEmpty { break }
+                            let text = String(decoding: data, as: UTF8.self)
+                            Task { @MainActor in
+                                if isJSON { self.receiveConnect(text) } else { self.append(text) }
+                            }
+                        }
+                        group.leave()
+                    }
+                }
+                p.waitUntilExit(); group.wait()
+                Task { @MainActor in
+                    if self.connectPhase == "loading" || self.connectPhase == "applying" {
+                        self.connectPhase = "error"
+                        self.connectStatusMessage = "Connection helper exited unexpectedly (code \(p.terminationStatus))."
+                    }
+                    self.connectProcess = nil; self.connectInput = nil
+                }
+            } catch {
+                Task { @MainActor in
+                    self.connectPhase = "error"
+                    self.connectStatusMessage = error.localizedDescription
+                    self.connectProcess = nil; self.connectInput = nil
+                }
+            }
+        }
+    }
+    func receiveConnect(_ text: String) {
+        connectBuffer += text
+        while let newline = connectBuffer.firstIndex(of: "\n") {
+            let line = String(connectBuffer[..<newline]); connectBuffer.removeSubrange(...newline)
+            do {
+                let object = try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any] ?? [:]
+                guard object["protocol"] as? Int == 1 else { throw SetupFailure("Unsupported connect protocol.") }
+                switch object["type"] as? String {
+                case "plan":
+                    connectPlanID = object["plan_id"] as? String ?? ""
+                    connectConfigPath = object["config_path"] as? String ?? ""
+                    connectBackupPath = object["backup_path"] as? String
+                    connectDiff = object["diff"] as? String ?? ""
+                    connectSummary = object["summary"] as? String ?? ""
+                    connectAlreadyConfigured = object["already_configured"] as? Bool ?? false
+                    connectPhase = "review"
+                    connectStatusMessage = connectAlreadyConfigured
+                        ? "\(connectClientTitle) is already configured for this installation."
+                        : "Review exact file changes before approving."
+                case "complete":
+                    let already = object["already_configured"] as? Bool ?? false
+                    let backup = object["backup_path"] as? String
+                    let notes = object["notes"] as? [String] ?? []
+                    connectBackupPath = backup
+                    connectPhase = "complete"
+                    var msg = already
+                        ? "\(connectClientTitle) was already up to date. No files were modified."
+                        : "Connected ComposerLint to \(connectClientTitle)."
+                    if let backup { msg += "\nBackup saved at: \(backup)" }
+                    if !notes.isEmpty { msg += "\n\n" + notes.joined(separator: "\n") }
+                    connectStatusMessage = msg
+                    connectBanner = already
+                        ? "\(connectClientTitle) is already connected."
+                        : "Connected to \(connectClientTitle). Restart \(connectClientTitle) to load ComposerLint."
+                case "cancelled":
+                    connectPhase = "cancelled"
+                    connectStatusMessage = object["message"] as? String ?? "Cancelled; no client files were modified."
+                    connectSheetOpen = false
+                case "error":
+                    connectPhase = "error"
+                    connectStatusMessage = object["message"] as? String ?? "Connection failed."
+                default:
+                    throw SetupFailure("Unknown connect protocol event.")
+                }
+            } catch {
+                connectPhase = "error"
+                connectStatusMessage = error.localizedDescription
+                cleanupConnectProcess()
+            }
+        }
+    }
+    func approveConnect() {
+        guard connectPhase == "review", !connectPlanID.isEmpty else { return }
+        do {
+            let data = try JSONSerialization.data(withJSONObject: ["action": "approve", "plan_id": connectPlanID])
+            try connectInput?.write(contentsOf: data + Data([10]))
+            connectPhase = "applying"
+            connectStatusMessage = "Applying approved changes…"
+        } catch {
+            connectPhase = "error"
+            connectStatusMessage = error.localizedDescription
+        }
+    }
+    func cancelConnect() {
+        if let input = connectInput, connectPhase == "review" {
+            if let data = try? JSONSerialization.data(withJSONObject: ["action": "cancel"]) {
+                try? input.write(contentsOf: data + Data([10]))
+            }
+        }
+        cleanupConnectProcess()
+        connectSheetOpen = false
+    }
+    func cleanupConnectProcess() {
+        if let p = connectProcess, p.isRunning { p.interrupt() }
+        connectProcess = nil; connectInput = nil
     }
 }
 
@@ -430,8 +613,8 @@ struct SetupView: View {
         ("Choose your setup", "Full experience or text analysis"),
         ("Prepare tools", "Review private Python and uv tools"),
         ("Review installation", "Approve the complete plan"),
-        ("Install & verify", "Build locally, then run checks"),
-        ("Connect to Codex", "Copy your connection instructions")
+        ("Install & verify", "Install official packages, then run checks"),
+        ("Connect Your AI Client", "Connect automatically or copy MCP setup")
     ]
     private var title: String {
         switch model.phase {
@@ -448,7 +631,7 @@ struct SetupView: View {
         switch model.phase {
         case "welcome": return "A guided installation for your music workspace."
         case "bootstrapReview": return "Nothing is downloaded until you approve the plan below."
-        case "installReview": return "Your tools are verified. Check the packages, build and destinations."
+        case "installReview": return "Your tools are verified. Check the packages, official renderer and destinations."
         case "complete": return "One final connection, then bring your score to the conversation."
         case "cancelled", "error": return "Verified work is retained. Review the details before retrying."
         default: return "Follow the real installation stages. You can cancel safely."
@@ -460,17 +643,19 @@ struct SetupView: View {
     }
     var body: some View {
         HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 22) {
-                Image(nsImage: icon).resizable().frame(width: 76, height: 76).accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: 20) {
+                Image(nsImage: icon).resizable().frame(width: 72, height: 72)
+                    .shadow(color: .black.opacity(0.25), radius: 8, y: 4)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
                     Text("ComposerLint").font(.title2.bold())
-                    Text("SETUP · APPLE SILICON").font(.system(size: 10, weight: .semibold)).tracking(1.3).foregroundStyle(.white.opacity(0.65))
+                    Text("SETUP · APPLE SILICON").font(.system(size: 10, weight: .semibold)).tracking(1.3).foregroundStyle(.white.opacity(0.68))
                 }
-                VStack(alignment: .leading, spacing: 23) {
+                VStack(alignment: .leading, spacing: 20) {
                     ForEach(steps.indices, id: \.self) { index in
                         HStack(alignment: .top, spacing: 11) {
                             ZStack {
-                                Circle().fill(index <= model.stage ? accent.opacity(index == model.stage ? 1 : 0.20) : Color.white.opacity(0.08))
+                                Circle().fill(index <= model.stage ? accent.opacity(index == model.stage ? 1 : 0.22) : Color.white.opacity(0.09))
                                 if index < model.stage {
                                     Image(systemName: "checkmark").font(.system(size: 11, weight: .bold))
                                 } else if index == model.stage && interrupted {
@@ -478,73 +663,156 @@ struct SetupView: View {
                                 } else { Text(String(index + 1)).font(.system(size: 11, weight: .semibold)) }
                             }.frame(width: 26, height: 26)
                                 .foregroundStyle(index == model.stage ? Color(red: 0.04, green: 0.18, blue: 0.21) : .white)
-                            VStack(alignment: .leading, spacing: 4) {
+                            VStack(alignment: .leading, spacing: 3) {
                                 Text(steps[index].0).font(.system(size: 13, weight: index == model.stage ? .bold : .medium))
-                                Text(steps[index].1).font(.system(size: 11)).foregroundStyle(.white.opacity(0.60)).fixedSize(horizontal: false, vertical: true)
+                                Text(steps[index].1).font(.system(size: 11)).foregroundStyle(.white.opacity(0.64)).fixedSize(horizontal: false, vertical: true)
                             }
                         }.opacity(index > model.stage ? 0.55 : 1)
                             .accessibilityElement(children: .ignore)
                             .accessibilityLabel("Step \(index + 1): \(steps[index].0), \(index < model.stage ? "complete" : index == model.stage ? "current" : "pending")")
                     }
-                }.padding(.top, 8)
+                }.padding(.top, 6)
                 Spacer(minLength: 12)
-                Label("Local by design", systemImage: "lock.shield").font(.system(size: 12, weight: .semibold))
-                Text("Your scores stay yours. No global Codex settings are changed.")
-                    .font(.system(size: 11)).foregroundStyle(.white.opacity(0.65)).fixedSize(horizontal: false, vertical: true)
-            }.padding(26).frame(width: 250).foregroundStyle(.white)
+                VStack(alignment: .leading, spacing: 6) {
+                    Label("Local by design", systemImage: "lock.shield").font(.system(size: 12, weight: .semibold))
+                    Text("Your scores stay yours. No AI client settings are changed without your approval.")
+                        .font(.system(size: 11)).foregroundStyle(.white.opacity(0.75)).fixedSize(horizontal: false, vertical: true)
+                }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+            }.padding(24).frame(width: 256).foregroundStyle(.white)
                 .background(LinearGradient(colors: [Color(red: 0.06, green: 0.13, blue: 0.23), Color(red: 0.06, green: 0.25, blue: 0.28)], startPoint: .topLeading, endPoint: .bottomTrailing))
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 18) {
                 HStack {
                     Text(model.phase == "complete" ? "SETUP COMPLETE" : "STEP \(model.stage + 1) OF 5")
-                        .font(.system(size: 11, weight: .bold)).tracking(1.3).foregroundStyle(.secondary)
+                        .font(.system(size: 11, weight: .bold)).tracking(1.2)
+                        .foregroundStyle(model.phase == "complete" ? Color.accentColor : .secondary)
                     Spacer()
-                    Text("v0.2.0").font(.caption).foregroundStyle(.secondary)
+                    Text("v0.2.0").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(Color.primary.opacity(0.06), in: Capsule())
                 }
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(title).font(.system(size: 28, weight: .bold, design: .rounded)).fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(title).font(.system(size: 27, weight: .bold, design: .rounded)).fixedSize(horizontal: false, vertical: true)
                     Text(subtitle).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 18) {
+                    VStack(alignment: .leading, spacing: 16) {
                         if model.phase == "welcome" {
-                            VStack(alignment: .leading, spacing: 14) {
+                            VStack(alignment: .leading, spacing: 12) {
                                 Text("Choose your installation").font(.headline)
                                 modeCard("full", title: "Full experience", subtitle: "Notation, analysis and verified editing", symbol: "music.note.list")
-                                modeCard("text", title: "Text analysis only", subtitle: "Musical analysis without renderer compilation", symbol: "text.alignleft")
+                                modeCard("text", title: "Text analysis only", subtitle: "Musical analysis without notation viewer", symbol: "text.alignleft")
                             }
-                            VStack(alignment: .leading, spacing: 12) {
+                            VStack(alignment: .leading, spacing: 10) {
                                 Text("Before you begin").font(.headline)
-                                Label(model.message, systemImage: model.hasTools ? "checkmark.circle.fill" : "exclamationmark.circle")
-                                    .font(.subheadline).foregroundStyle(model.hasTools ? Color.primary : .orange)
+                                Label(model.message, systemImage: "checkmark.circle.fill")
+                                    .font(.subheadline).foregroundStyle(Color.accentColor)
                                 Text("Private Python \(model.pins.python.version) and uv \(model.pins.uv.version) tools will be downloaded after your approval.")
                                     .font(.subheadline).foregroundStyle(.secondary)
-                                Text("Installation folder").font(.caption.bold())
-                                Text(model.root.path).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
-                            }.padding(18).frame(maxWidth: .infinity, alignment: .leading).background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 14))
+                                Divider().opacity(0.4)
+                                Text("Installation folder").font(.caption.bold()).foregroundStyle(.secondary)
+                                Text(model.root.path).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary).textSelection(.enabled)
+                            }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
+                                .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
+                                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.primary.opacity(0.08), lineWidth: 1))
                             Label("Not Developer ID signed or notarized. First launch may require Apple's per-app Open Anyway approval. See the release instructions.", systemImage: "info.circle")
                                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                        } else {
-                            HStack(alignment: .top, spacing: 12) {
-                                if model.busy && model.phase != "installReview" { ProgressView().controlSize(.small).padding(.top, 2) }
-                                else { Image(systemName: model.phase == "complete" ? "checkmark.seal.fill" : interrupted ? "exclamationmark.circle" : "list.bullet.clipboard").foregroundStyle(model.phase == "complete" ? accent : .secondary) }
+                        } else if model.phase == "complete" {
+                            HStack(alignment: .center, spacing: 12) {
+                                Image(systemName: "checkmark.seal.fill").font(.title3).foregroundStyle(accent)
                                 Text(model.message).font(.headline).textSelection(.enabled)
-                            }.padding(16).frame(maxWidth: .infinity, alignment: .leading).background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 14))
-                            Text(model.phase == "complete" ? model.completion : model.details)
-                                .font(.system(size: 12, design: model.phase == "complete" ? .monospaced : .default))
-                                .lineSpacing(4).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
+                            }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                                .background(accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
+                                .overlay(RoundedRectangle(cornerRadius: 12).stroke(accent.opacity(0.28), lineWidth: 1))
+                            VStack(alignment: .leading, spacing: 12) {
+                                Label("Quick Connect", systemImage: "link.circle.fill").font(.headline).foregroundStyle(Color.accentColor)
+                                Text("Choose your AI client to preview the exact config diff, back up any existing file, and approve before writing.")
+                                    .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                                HStack(spacing: 10) {
+                                    Picker("Client", selection: $model.selectedClient) {
+                                        ForEach(model.clientChoices, id: \.id) { choice in
+                                            Text(choice.title).tag(choice.id)
+                                        }
+                                    }.labelsHidden().pickerStyle(.menu).frame(width: 190)
+                                    Button("Connect…") { model.beginConnect(client: model.selectedClient) }
+                                        .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                                    Button {
+                                        model.copyMCPJSON()
+                                    } label: {
+                                        if model.copiedMCPJSON {
+                                            Label("Copied!", systemImage: "checkmark")
+                                        } else {
+                                            Label("Copy MCP JSON", systemImage: "doc.on.doc")
+                                        }
+                                    }.buttonStyle(.bordered)
+                                }
+                                Text("Copy MCP JSON works for DeepSeek-powered clients and any MCP-compatible app.")
+                                    .font(.caption).foregroundStyle(.secondary)
+                                if !model.connectBanner.isEmpty {
+                                    Label(model.connectBanner, systemImage: "checkmark.circle.fill")
+                                        .font(.caption).foregroundStyle(Color.accentColor)
+                                        .padding(.top, 2)
+                                }
+                            }.padding(18).frame(maxWidth: .infinity, alignment: .leading)
+                                .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
+                                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.accentColor.opacity(0.35), lineWidth: 1.25))
+                            DisclosureGroup("Manual configuration") {
+                                VStack(alignment: .leading, spacing: 10) {
+                                    Text(model.completion)
+                                        .font(.system(size: 11.5, design: .monospaced))
+                                        .lineSpacing(3.5).frame(maxWidth: .infinity, alignment: .leading)
+                                        .textSelection(.enabled)
+                                    HStack {
+                                        Spacer()
+                                        Button {
+                                            model.copyInstructions()
+                                        } label: {
+                                            if model.copiedInstructions {
+                                                Label("Copied!", systemImage: "checkmark")
+                                            } else {
+                                                Label("Copy Manual Instructions", systemImage: "doc.on.doc")
+                                            }
+                                        }.buttonStyle(.bordered).controlSize(.small)
+                                    }
+                                }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                                    .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+                                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(0.08), lineWidth: 1))
+                                    .padding(.top, 6)
+                            }.font(.subheadline.weight(.medium))
+                        } else {
+                            HStack(alignment: .center, spacing: 12) {
+                                if model.busy && model.phase != "installReview" { ProgressView().controlSize(.small) }
+                                else { Image(systemName: interrupted ? "exclamationmark.circle.fill" : "list.bullet.clipboard").foregroundStyle(interrupted ? .orange : Color.accentColor) }
+                                Text(model.message).font(.headline).textSelection(.enabled)
+                            }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                                .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
+                                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.primary.opacity(0.08), lineWidth: 1))
+                            Text(model.details)
+                                .font(.system(size: 12, design: model.phase == "installReview" ? .monospaced : .default))
+                                .lineSpacing(4).padding(16).frame(maxWidth: .infinity, alignment: .leading)
+                                .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
+                                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.primary.opacity(0.08), lineWidth: 1))
+                                .textSelection(.enabled)
                         }
                         if !model.log.isEmpty {
                             DisclosureGroup("Installation details and errors") {
-                                ScrollView { Text(model.log).font(.system(.caption, design: .monospaced)).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled) }.frame(height: 180)
+                                ScrollView { Text(model.log).font(.system(.caption, design: .monospaced)).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled) }
+                                    .frame(height: 180).padding(10)
+                                    .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+                                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(0.08), lineWidth: 1))
+                                    .padding(.top, 4)
                             }.font(.caption)
                         }
                     }.padding(.trailing, 8)
                 }
                 Divider()
                 actions
-            }.padding(30).frame(minWidth: 570, maxWidth: .infinity)
+            }.padding(28).frame(minWidth: 570, maxWidth: .infinity)
                 .background(Color(nsColor: .windowBackgroundColor))
         }.frame(minWidth: 880, minHeight: 700).tint(Color(red: 0.08, green: 0.49, blue: 0.42))
+            .sheet(isPresented: $model.connectSheetOpen) {
+                ConnectSheetView(model: model)
+            }
     }
     private func modeCard(_ value: String, title: String, subtitle: String, symbol: String) -> some View {
         Button { model.mode = value } label: {
@@ -564,10 +832,6 @@ struct SetupView: View {
     private var actions: some View {
         HStack(spacing: 10) {
             if model.phase == "welcome" {
-                if !model.hasTools {
-                    Button("Install Apple Tools…") { model.requestAppleTools() }
-                    Button("Recheck") { model.check() }
-                }
                 Button("Close") { NSApplication.shared.terminate(nil) }
                 Spacer()
                 Button("Review Setup") { model.review() }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
@@ -584,9 +848,8 @@ struct SetupView: View {
                     Button("Show Source Folder") { if let source = model.source { NSWorkspace.shared.open(source) } }
                     Button("Check / Run Again") { model.phase = "welcome"; model.check() }
                 }
-                Button("Close") { NSApplication.shared.terminate(nil) }
                 Spacer()
-                Button("Copy Connection Instructions") { model.copyInstructions() }.buttonStyle(.borderedProminent)
+                Button("Done") { NSApplication.shared.terminate(nil) }.buttonStyle(.bordered)
             } else if interrupted {
                 Menu("Help") {
                     Button("Save Log…") { model.saveLog() }
@@ -601,6 +864,84 @@ struct SetupView: View {
                 Button("Cancel") { model.cancel() }.disabled(model.cancelled)
             }
         }.controlSize(.large)
+    }
+}
+struct ConnectSheetView: View {
+    @ObservedObject var model: SetupModel
+    private var headerIcon: String {
+        switch model.connectPhase {
+        case "complete": return "checkmark.seal.fill"
+        case "error": return "exclamationmark.triangle.fill"
+        default: return "doc.text.magnifyingglass"
+        }
+    }
+    private var headerColor: Color {
+        switch model.connectPhase {
+        case "complete": return Color(red: 0.08, green: 0.49, blue: 0.42)
+        case "error": return .red
+        default: return Color.accentColor
+        }
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 10) {
+                Image(systemName: headerIcon).font(.title2).foregroundStyle(headerColor)
+                Text("Connect to \(model.connectClientTitle)").font(.title2.bold())
+            }
+            Text(model.connectStatusMessage)
+                .font(.subheadline).foregroundStyle(model.connectPhase == "error" ? .red : .secondary)
+                .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            if model.connectPhase == "loading" || model.connectPhase == "applying" {
+                HStack(spacing: 10) {
+                    ProgressView().controlSize(.small)
+                    Text(model.connectStatusMessage).font(.caption).foregroundStyle(.secondary)
+                }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+            } else if model.connectPhase == "review" {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text(model.connectSummary)
+                            .font(.system(size: 11.5, design: .monospaced))
+                            .lineSpacing(3.5).padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(0.08), lineWidth: 1))
+                            .textSelection(.enabled)
+                        if !model.connectDiff.isEmpty {
+                            Text("Proposed config diff").font(.caption.bold()).foregroundStyle(.secondary)
+                            VStack(alignment: .leading, spacing: 2) {
+                                ForEach(Array(model.connectDiff.split(separator: "\n", omittingEmptySubsequences: false).enumerated()), id: \.offset) { _, rawLine in
+                                    let line = String(rawLine)
+                                    let isAdd = line.hasPrefix("+") && !line.hasPrefix("+++")
+                                    let isDel = line.hasPrefix("-") && !line.hasPrefix("---")
+                                    let isHunk = line.hasPrefix("@@")
+                                    Text(line.isEmpty ? " " : line)
+                                        .font(.system(size: 11, design: .monospaced))
+                                        .foregroundStyle(isAdd ? Color.green : isDel ? Color.red : isHunk ? Color.accentColor : Color.primary)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .padding(.horizontal, 6).padding(.vertical, 1)
+                                        .background(isAdd ? Color.green.opacity(0.10) : isDel ? Color.red.opacity(0.10) : Color.clear)
+                                }
+                            }.padding(8).frame(maxWidth: .infinity, alignment: .leading)
+                                .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+                                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(0.10), lineWidth: 1))
+                                .textSelection(.enabled)
+                        }
+                    }
+                }.frame(minHeight: 220, maxHeight: 380)
+            }
+            Divider()
+            HStack {
+                if model.connectPhase == "review" && !model.connectAlreadyConfigured {
+                    Button("Cancel") { model.cancelConnect() }
+                    Spacer()
+                    Button("Approve & Apply") { model.approveConnect() }
+                        .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                } else {
+                    Spacer()
+                    Button("Done") { model.cancelConnect() }.buttonStyle(.borderedProminent)
+                }
+            }.controlSize(.large)
+        }.padding(24).frame(width: 640)
     }
 }
 final class AppDelegate: NSObject, NSApplicationDelegate {

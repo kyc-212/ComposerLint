@@ -28,26 +28,24 @@ Recommended for ordinary users when the ZIP is available on the official
 4. Choose full setup (viewer/editing) or text analysis only. Review the pinned
    Python/uv download and stable source preparation plan. Approve or cancel.
    The app installs private tools, without replacing system Python or using Homebrew.
-5. Full setup requires Apple Command Line Tools. If missing, **Install Apple Tools…**
-   requests Apple's official process. Complete its licence/security dialogs yourself,
-   then choose **Recheck**. First-time tool installation may require Apple's own
-   administrator approval. Text-only setup does not compile the renderer.
-6. Review the second plan covering locked packages, verified Verovio source, exact
-   patch, local compilation and private configuration. Approve to proceed. Watch
-   actual progress/logs; Cancel interrupts setup, and Retry rechecks retained work.
-7. At completion, use the displayed absolute interpreter, arguments and renderer
-   environment setting to connect Codex. Open the displayed stable source folder
-   for project Skill discovery; reconnect MCP and start a fresh Codex session.
-   No global client settings are edited automatically.
+5. Review the second plan covering locked packages, the official prebuilt PyPI
+   Verovio 6.3.0 wheel (for full setup), and verification checks. Approve to proceed.
+   No Apple Command Line Tools or local C++ compilation are required. Watch actual
+   progress/logs; Cancel interrupts setup, and Retry rechecks retained work.
+6. At completion, no global client settings have been changed yet. Choose a client
+   from the picker (**Codex, Claude Desktop, Gemini CLI, Cursor, Kimi Code,
+   WorkBuddy**) and click **Connect…** to review the exact target path, timestamped
+   backup path, Skill links, and unified diff before clicking **Approve & Apply**
+   — or click **Copy MCP JSON** (for DeepSeek-powered and future MCP clients) or
+   copy the manual instructions instead. Restart your client after connecting.
 
 Files live under `~/Library/Application Support/ComposerLint/setup/`: private pinned
 bootstrap tools, immutable verified source/Skills, and separate recipe environments.
 Keep this stable tree in place. After completion, you may move or remove the downloaded
 ZIP and setup app; installed operation does not depend on their location. Existing
 configurations, scores, workspaces and exports stay untouched. No human MusicXML
-export approval is automated. Full setup retains official Verovio 6.3.0 in the main
-environment and builds the patched renderer separately, activating only after the
-existing smoke and renderer controls pass.
+export approval is automated. Full setup installs official Verovio 6.3.0 into the
+single runtime environment and activates only after smoke and renderer controls pass.
 
 Updates are manual: download a new reviewed release's ZIP and run it. Unchanged
 verified materials can be reused; a changed recipe creates a separate environment
@@ -61,23 +59,20 @@ The launcher requires macOS 14+ on native Apple Silicon. Only exact environments
 listed in the packaging verification evidence are demonstrated; Intel, Windows,
 Linux and other macOS versions remain unverified. The ZIP contains no renderer
 binaries, fonts, Python/uv binaries or dependency environments. Internet acquisition
-and local compilation still occur after consent. See [packaging/release notes](../macos/README.md).
+still occurs after consent. See [packaging/release notes](../macos/README.md).
 
 ## Core environment
 
 ### Guided setup (macOS Apple Silicon)
 
-Use a native ARM64 terminal and existing CPython 3.12, uv and Apple Command Line
-Tools. Setup checks them before changing anything. The demonstrated prerequisite
-versions are Python 3.12.13 and uv 0.12.3. Other macOS versions/toolchain combinations
-still need actual verification; the renderer's deployment target 13 is not a promise
-that the entire dependency set supports every macOS 13+ release.
+Use a native ARM64 terminal and existing CPython 3.12 and uv. Setup checks them
+before changing anything. The demonstrated prerequisite versions are Python 3.12.13
+and uv 0.12.3. Other macOS versions still need actual verification.
 
 If prerequisites are missing, install them yourself using the official
 [Python](https://www.python.org/downloads/macos/) and
 [uv](https://docs.astral.sh/uv/getting-started/installation/) instructions.
-Apple developer tools can be requested with `xcode-select --install`; review its
-system prompt yourself. No Homebrew, Python, uv or Apple-tool installer runs silently.
+No Apple Command Line Tools, Homebrew, Python or uv installer runs silently.
 Select an existing interpreter explicitly if needed:
 
 ```sh
@@ -85,8 +80,8 @@ COMPOSERLINT_SETUP_PYTHON=/absolute/path/to/python3.12 ./install.sh
 ```
 
 Normally just run `./install.sh`. Choose full setup, text analysis only, or cancel.
-Setup displays its destinations, packages, pinned sources, compilation and manifest
-changes, then asks for explicit approval. There is no automatic yes option.
+Setup displays its destinations, packages, pinned official renderer wheel and
+verification checks, then asks for explicit approval. There is no automatic yes option.
 EOF/cancellation grants no permission. Do not use `sudo`.
 
 ```sh
@@ -97,8 +92,8 @@ EOF/cancellation grants no permission. Do not use `sudo`.
 ./install.sh --mode full --offline    # consent still required; no network acquisition
 ```
 
-Environments, downloaded source, built wheel, private manifest and `setup.log` live
-under `.composerlint-setup/<recipe-id>/` in the source tree, excluded from Git and
+Environments, cached official wheel and `setup.log` live under
+`.composerlint-setup/<recipe-id>/` in the source tree, excluded from Git and
 source packaging. The recipe binds source/test/Skill/setup files, dependency pins,
 Python identity and host platform. A changed recipe selects a separate installation;
 the previous one stays intact. Keep the source tree and installation at their
@@ -108,44 +103,38 @@ Use `--prefix /absolute/private/path` for an isolated installation; its parent m
 exist, with no symlinked ancestors. An existing unrelated destination is refused.
 For a custom prefix, choose a location outside Git checkouts to keep artifacts private.
 Setup never touches an existing `.venv`, application configuration, scores, temporary
-workspaces or exports. The printed absolute MCP command and explicit
-`COMPOSERLINT_RENDERER_CONFIG` select this installation without changing defaults.
-Keep any intentional configuration/data/export overrides in your MCP settings.
+workspaces or exports. The printed absolute MCP command selects this installation
+without changing defaults. Keep any intentional configuration/data/export overrides
+in your MCP settings.
 
-Full setup installs ComposerLint from unchanged `uv.lock`, official Verovio from
-`requirements-viewer.txt`, and the eight pinned build packages (with all requirements)
-from `requirements-renderer-build.txt`. It downloads the reviewed official source,
-verifies its hash and the exact patch, builds locally, then installs the complete
-patched package into a separate environment. Locked pytest/Hatchling are included
-for validation and the ComposerLint build; no external Skill validator is installed.
-The core build backend is provisioned from the lock before building without isolation.
-Third-party packages require compatible wheels; there is no implicit source-build
-fallback for missing prerequisite binaries.
+Full setup installs ComposerLint from unchanged `uv.lock` and the official prebuilt
+PyPI Verovio 6.3.0 wheel from `requirements-viewer.txt` into the single `runtime`
+environment. Locked pytest/Hatchling are included for validation and the ComposerLint
+build; no external Skill validator is installed. The core build backend is provisioned
+from the lock before building without isolation. Third-party packages require compatible
+wheels; there is no implicit source-build fallback for missing prerequisite binaries.
 
 Setup runs one smoke sequence: authored analysis with unchanged input, real stdio
-MCP version/tool discovery, and the existing 10 official/patched renderer comparison
-cases (ties, warning/refusal behavior and multipage source correspondence). It does
-not run a broad analysis campaign or approve/export a candidate. Activation occurs
-only after these checks pass. The manifest pins installed renderer resources and
-code, the interpreter binary, retained wheel/source and exact patch.
+MCP version/tool discovery, and the authored `xml_tie_order` + official Verovio 6.3.0
+controls (deferred/forward/open ties, warning refusal and multipage source
+correspondence). It does not run a broad analysis campaign or approve/export a
+candidate. Activation (`complete.json`) occurs only after these checks pass.
 
-Rerun the same command after a failure. Verified downloads and completed renderer
-builds are reused; incomplete builds start from fresh extraction. Changed hashes
+Rerun the same command after a failure. Verified downloads are reused. Changed hashes
 refuse, rather than silently generating replacement pins. An interrupted activation
 or damaged managed environment may require a fresh `--prefix`; existing evidence
 is preserved. A retry checks dependencies without removing the separately installed
-official Verovio. `--check` reads integrity/identity records and package versions;
+official Verovio. `--check` reads completion records and package versions;
 it does not rerun behavioral tests, install packages or access the network.
 
 Strict offline setup requires the managed `uv-cache/` to contain all locked core
-and build wheels and metadata. It also requires the exact source archive at
-`<prefix>/verovio-6.3.0.tar.gz` and official ARM64 wheel at
+wheels and metadata, plus the official ARM64 wheel at
 `<prefix>/official/verovio-6.3.0-cp310-abi3-macosx_13_0_arm64.whl`.
 Missing material fails with no online fallback.
 Offline is not a promise that a fresh clone contains dependencies. On failure inspect
 `<prefix>/setup.log`, resolve the reported prerequisite/cache/integrity issue, then
 retry or follow the manual route below. Previously selected working installations
-remain available. Do not copy a prebuilt patched renderer from an unreviewed source.
+remain available.
 
 ### Manual fallback
 
@@ -173,20 +162,48 @@ the Python wheel alone does not contain the Skills or complete tests.
 
 ## MCP and Skills
 
+### Optional one-command client connection (consent-first)
+
+Setup never edits global AI client settings automatically. After installation, you
+can run `tools/connect_client.py` (or choose your client and click **Connect…** in
+**ComposerLint Setup.app**). It shows the exact target file, timestamped backup path,
+and unified diff, and writes atomically only after explicit approval (use `--dry-run`
+to preview without prompting):
+
+```sh
+# Supported --client values: codex, claude-desktop, gemini-cli, cursor, kimi-code, workbuddy
+/absolute/path/to/runtime/bin/python -I -B tools/connect_client.py \
+  --client codex --python /absolute/path/to/runtime/bin/python --source /absolute/path/to/ComposerLint
+```
+
+- **Default config paths:**
+  - `codex`: `~/.codex/config.toml` (honors `$CODEX_HOME`) + Skills in `~/.agents/skills/` (pass `--skills-dir ~/.codex/skills` for older Codex installs).
+  - `claude-desktop`: `~/Library/Application Support/Claude/claude_desktop_config.json` (attach `skills/composer-{import,review,edit}/SKILL.md` to a Claude Project if desired).
+  - `gemini-cli`: `~/.gemini/settings.json` (`mcpServers` merged, all other settings preserved).
+  - `cursor`: `~/.cursor/mcp.json`.
+  - `kimi-code`: `~/.kimi-code/mcp.json` (honors `$KIMI_CODE_HOME`).
+  - `workbuddy`: `~/.codebuddy/.mcp.json` + Skills in `~/.codebuddy/skills/` (honors `$CODEBUDDY_CONFIG_DIR`; if your WorkBuddy desktop install uses `~/.workbuddy/`, pass `--config-path ~/.workbuddy/mcp.json --skills-dir ~/.workbuddy/skills`).
+- **DeepSeek-powered and other MCP clients:** Click **Copy MCP JSON** in **ComposerLint Setup.app** (or use the manual `Command` / `Arguments` below) to paste the standard `mcpServers` block into any compatible MCP client.
+- **Non-destructive guarantee:** Existing MCP servers, comments, and unrelated settings
+  are preserved; malformed JSON/TOML or unsupported inline TOML tables refuse cleanly
+  with manual fallback instructions. Existing non-symlink Skill directories are never overwritten.
+
+### Manual fallback
+
 Configure your client to launch this interpreter and argument list as a local
 stdio MCP server, with a server-visible source path:
 
 ```text
 Command: /absolute/path/printed/by/installer/runtime/bin/python
 Arguments: -B -m composerlint.server
-Environment (full setup): COMPOSERLINT_RENDERER_CONFIG=/absolute/path/printed/by/installer/renderer.json
 ```
 
 Keep diagnostic output on stderr. The `composerlint-mcp` console entry point is
-also available. For manual setup substitute your `.venv/bin/python` and manifest.
-No global Codex/client settings are changed by the installer.
-Codex is the demonstrated client; generic stdio clients are not
-automatically verified viewer/Skill clients. Inspect the negotiated server version
+also available. For manual setup substitute your `.venv/bin/python`.
+No AI client settings are changed without your approval.
+Supported MCP clients include Codex, Claude Desktop, Gemini CLI, Cursor, Kimi Code,
+WorkBuddy, and any standard stdio MCP client with local filesystem access (Codex is
+the primary verified interactive client). Inspect the negotiated server version
 and actual tools after connecting. V0.2.0 currently exposes 18 tools, including
 import, review, analysis/evaluation, viewer/selection and temporary editing tools.
 
@@ -204,85 +221,31 @@ Skill names): `ln -s ../../skills/composer-review .agents/skills/composer-review
 Create `.agents/skills` first if the sdist omitted that directory. Do not overwrite
 an existing link/folder. Restart a Skill-capable session and verify actual discovery.
 
-## Build the patched renderer separately
+## Optional notation renderer (official PyPI Verovio 6.3.0)
 
-No renderer binary, font software or upstream source tree is included. Obtain the
-[official 6.3.0 source release](https://pypi.org/project/verovio/6.3.0/#files) only
-after approving its download. Verify the archive SHA-256:
-
-```text
-33dc3b6816896a649198acd7cce291f54636fbfffa893dd78d84c3073b40d87c
-```
-
-Verify the included patch SHA-256:
-
-```text
-10965e05ca1ffca8e9dd8dbf940a8f9313a95b4b414979afac2ff12b91edcd60
-```
-
-Apply `patches/verovio-6.3.0-deferred-tie-stops.patch` to a fresh extracted source
-with `patch --fuzz=0 -p1`. Preserve upstream notices. Only the intended
-`MusicXmlInput::CloseTie` source change should result. The patch retains stopping
-notes serialized before their starts in another voice; no warning filter is removed.
-
-The demonstrated build baseline uses build 1.6.1, scikit-build-core 1.1.1,
-CMake 4.4.4, SWIG 4.5.1, Ninja 1.13.2, packaging 26.3, pathspec 1.1.1 and
-pyproject-hooks 1.3.3, plus an existing Apple C++20 compiler/SDK and Python 3.12.
-Provision these separately with permission; upstream brew/choco hooks must not run
-as an automatic project step. On the demonstrated Mac route set the following
-using user-selected absolute source/build/output directories:
+No renderer binary, font software or upstream source tree is included in ComposerLint.
+For the full viewer and editing workflow, install the official prebuilt PyPI
+`verovio==6.3.0` wheel into the main ComposerLint environment using the hash-pinned
+`requirements-viewer.txt` (macOS ARM64 CPython 3.10+ stable ABI wheel):
 
 ```sh
-export VEROVIO_BUILD_VERSION=6.3.0+composerlint.tie1
-export MACOSX_DEPLOYMENT_TARGET=13
-export CMAKE_BUILD_PARALLEL_LEVEL=4
-# PATH must include the separately provisioned build environment's bin directory.
-/absolute/path/to/build-environment/bin/python -I -B -m build --no-isolation --wheel \
-  -Cbuild-dir=/absolute/path/to/fresh-build-directory \
-  --outdir /absolute/path/to/artifacts /absolute/path/to/patched-verovio-source
+uv pip install --python .venv/bin/python --require-hashes --only-binary :all: -r requirements-viewer.txt
 ```
 
-Use a separate renderer environment to install the resulting local wheel. It needs
-no ComposerLint engine installation: the main server sends bounded JSON to its
-renderer subprocess. The wheel must include its own Verovio resources. Preserve
-that complete installed package; do not copy only the native extension.
+ComposerLint runs `verovio_worker.py` in an isolated subprocess (`-I -B`, 15-second
+timeout, bounded output, zero-warning refusal) and applies its render-only
+`xml_tie_order` pre-pass to handle deferred intra-measure cross-voice ties without
+modifying original score bytes or compiling C++ locally. After installing official
+`verovio==6.3.0`, verify behavior with:
 
-The main ComposerLint environment must also have official `verovio==6.3.0` for the
-existing base-version gate. `requirements-viewer.txt` pins the verified original
-macOS ARM64 wheel hash and is not a cross-platform lock. Install it separately
-with permission. The manifest below selects the patched child, while the official
-package remains the main environment's base gate. No unverified fallback is introduced.
-
-## Renderer manifest
-
-Save a server-owner UTF-8 `renderer.json` under the configuration folder, or set
-`COMPOSERLINT_RENDERER_CONFIG` to its absolute path in the MCP server environment.
-The required structure is:
-
-```json
-{
-  "package_version": "6.3.0+composerlint.tie1",
-  "python": "/absolute/path/to/renderer-environment/bin/python",
-  "files_sha256": {
-    "/absolute/path/to/installed/verovio/_verovio.abi3.so": "ACTUAL_SHA256",
-    "/absolute/path/to/installed/verovio/__init__.py": "ACTUAL_SHA256",
-    "/absolute/path/to/installed/verovio/verovio.py": "ACTUAL_SHA256",
-    "/absolute/path/to/built-renderer.whl": "ACTUAL_SHA256",
-    "/absolute/path/to/verovio-6.3.0-deferred-tie-stops.patch": "ACTUAL_SHA256"
-  }
-}
+```sh
+.venv/bin/python -B -m pytest -q tests/test_xml_tie_order.py tests/test_renderer_packaging_equivalence.py
 ```
 
-Replace every placeholder with verified local paths/digests. Relative entries resolve
-against the manifest directory, not the checkout. The child package identity is
-checked as well as file hashes. Hashes do not establish musical equivalence or license
-compliance: also run the authored renderer controls and source correspondence checks.
-Keep this machine-specific manifest private. An explicit missing/changed build refuses.
-
-User-controlled rebuilding/re-pinning does not authorize request callers to choose
-executables. Keep the existing source/candidate/approval/export guards. Do not suppress
-renderer warnings or simplify scores to pass a gate. Official 6.3.0 alone is not an
-equivalent setup. Intel/Windows/Linux renderer builds require actual native validation.
+Legacy `renderer.json` files or `COMPOSERLINT_RENDERER_CONFIG` settings from earlier
+patched-renderer setups are safely ignored and are no longer required. Intel Mac,
+Windows and Linux installations remain unverified and require their own platform
+wheel hashes and runtime verification.
 
 ## Formats, paths and troubleshooting
 
@@ -309,8 +272,9 @@ equivalent setup. Intel/Windows/Linux renderer builds require actual native vali
 - Server-owner overrides: `COMPOSERLINT_CONFIG_DIR`, `COMPOSERLINT_DATA_DIR`,
   `COMPOSERLINT_EXPORT_DIR`, `COMPOSERLINT_TEMP_DIR`. All must be absolute. The temporary
   override must be an existing non-symlink directory; workspaces remain private/unique.
-- Missing renderer: use text review or complete the explicit renderer setup. Invalid
-  configured hashes are an error, not permission to fall back to an unpatched build.
+- Missing renderer: use text review or install official `verovio==6.3.0` via
+  `requirements-viewer.txt` / `./install.sh --mode full`. Any legacy `renderer.json`
+  or `COMPOSERLINT_RENDERER_CONFIG` is safely ignored.
 - Viewer unavailable: check client local-browser/loopback permissions. Keep Host,
   Origin, capability and nonce checks; do not expose the local listener externally.
 - Stale or expired source/proposal: refresh existing evidence or reimport as appropriate;
